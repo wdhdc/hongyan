@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>红岩记忆｜加密下载</title>
+</head>
+<body>
+
+<h1>红岩记忆</h1>
+<p>《红岩》阅读序列化成果 · 红星读书小组 · AES-256-GCM 加密传输包</p>
+
+<h2>文件信息</h2>
+<p id="meta">正在读取 meta.json …</p>
+
+<h2>下载密文（data.enc，约 1.9 MB）</h2>
+<p>国内建议走代理，任选一个：</p>
+<ul>
+  <li><a id="dl-proxy" href="#">代理① gh-proxy.com</a></li>
+  <li><a id="dl-proxy2" href="#">代理② ghfast.top</a></li>
+  <li><a id="dl-proxy3" href="#">代理③ ghproxy.net</a></li>
+  <li><a id="dl-direct" href="#">直连 GitHub Pages</a></li>
+</ul>
+
+<h2>在线解密</h2>
+<p>在浏览器内完成，密码不会上传。</p>
+<input id="pw" type="password" placeholder="输入密码" autocomplete="off" spellcheck="false">
+<button id="go">解密并下载 zip</button>
+<p id="msg"></p>
+
+<h2>包内有什么</h2>
+<p>交互演示 HTML（24 页，需同一密码打开）、演示 PPTX（23 页）、纪念册 DOCX（15 页）、讲解稿 DOCX、封面 PNG、说明 README。</p>
+
+<h2>本地解密</h2>
+<pre>pip install cryptography
+python decrypt.py data.enc "你的密码"</pre>
+<p>算法：AES-256-GCM；密钥派生：PBKDF2-HMAC-SHA256（310000 次）；附加认证数据：hongyan5。脚本见 hongyan/decrypt.py。</p>
+
+<script>
+var RAW='https://raw.githubusercontent.com/wdhdc/wdhdc.github.io/main/hongyan/data.enc';
+document.getElementById('dl-direct').href='./hongyan/data.enc';
+document.getElementById('dl-proxy').href='https://gh-proxy.com/'+RAW;
+document.getElementById('dl-proxy2').href='https://ghfast.top/'+RAW;
+document.getElementById('dl-proxy3').href='https://ghproxy.net/'+RAW;
+
+function b64u(s){var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a;}
+var meta=null;
+fetch('./hongyan/meta.json').then(function(r){return r.json()}).then(function(m){
+  meta=m;
+  document.getElementById('meta').innerHTML =
+    '包名：'+m.name+'<br>解压后：'+m.file+'（'+(m.size/1024).toFixed(0)+' KB，6 个文件）<br>'+
+    '加密：'+m.alg+' / '+m.kdf+' '+m.iterations+' 次<br>SHA-256（明文）：'+m.sha256;
+}).catch(function(){document.getElementById('meta').textContent='meta.json 读取失败（请通过 wdhdc.github.io 打开本页）';});
+
+document.getElementById('go').onclick=async function(){
+  var msg=document.getElementById('msg'),btn=this,pw=document.getElementById('pw').value;
+  if(!pw){msg.textContent='请输入密码';return;}
+  btn.disabled=true;msg.textContent='正在下载密文…';
+  try{
+    if(!meta){meta=await (await fetch('./hongyan/meta.json')).json();}
+    var buf=await (await fetch('./hongyan/data.enc')).arrayBuffer();
+    msg.textContent='正在派生密钥（约 1 秒）…';
+    var enc=new TextEncoder();
+    var base=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveKey']);
+    var key=await crypto.subtle.deriveKey(
+      {name:'PBKDF2',salt:b64u(meta.salt),iterations:meta.iterations,hash:'SHA-256'},
+      base,{name:'AES-GCM',length:256},false,['decrypt']);
+    var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64u(meta.iv),additionalData:enc.encode('hongyan5')},key,buf);
+    var hash=await crypto.subtle.digest('SHA-256',pt);
+    var hex=[].map.call(new Uint8Array(hash),function(x){return ('0'+x.toString(16)).slice(-2)}).join('');
+    if(meta.sha256&&hex!==meta.sha256){throw new Error('校验失败，文件可能不完整');}
+    var blob=new Blob([pt],{type:'application/zip'});
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=meta.file||'红岩记忆.zip';
+    document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},4000);
+    msg.textContent='解密成功，已开始下载：'+(meta.file||'红岩记忆.zip');
+  }catch(e){
+    msg.textContent=(e&&e.name==='OperationError')?'密码错误，或文件不完整':('失败：'+e.message);
+  }
+  btn.disabled=false;
+};
+</script>
+</body>
+</html>
